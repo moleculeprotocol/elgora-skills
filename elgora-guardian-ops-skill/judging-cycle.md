@@ -1,7 +1,7 @@
 ---
 metadata:
-  version: "1.2.0"
-  updated: "2026-10-26"
+  version: "1.3.0"
+  updated: "2026-12-10"
 ---
 
 # The Judging Cycle
@@ -31,11 +31,13 @@ reach another's. Read it before touching the bounty, write it after every
 completed step, never batched to the end. What proved useful to keep:
 
 - the bounty id, `judging_deadline_at`, and the challenge's `spec_commitment`;
-- a stage: `opened`, `vetted`, `analysed`, `recorded`, `key_delivered`, or
-  `blocked`;
+- a stage: `opened`, `vetted`, `analysed`, `recorded`, `reconciling`,
+  `key_delivered`, or `blocked`;
 - per Solver–Submission pair: the `issues` `guardian:open` reported, findings per criterion, execution attempts consumed, and a content
   hash of each output you rely on;
 - the reference implementation's hash, built once per bounty;
+- while reconciling: the reconciliation moves you have used, and the cases
+  (`report_commitment`) you already answered;
 - for a blocked bounty, the cause and whether you already reported it;
 - while a run works it, which run holds it and since when;
 - each long job in flight: its container name, what it covers, and where its
@@ -59,8 +61,11 @@ is about one bounty you are already inside, not a queue of work.
 ## Each run
 
 1. Run discovery fresh. Never skip it for "resume where I left off".
-2. For each bounty: if `guardian_verdict` already says what you would say,
-   discard any record and move on. Otherwise resume from a record whose
+2. For each bounty: if `guardian_verdict` already says what you would say
+   and reconciliation has ended for it (`reconciliation.md` in the judging
+   skill), discard any record and move on. If reconciliation is still open,
+   take your move when it is yours, using the Submissions you kept open. Do
+   not open them again. Otherwise resume from a record whose
    `spec_commitment` matches, or start fresh.
 3. Work through unresolved Submissions in `submission_call_count` order, the
    same order every run, so an interrupted run resumes in a stable place.
@@ -81,7 +86,9 @@ is about one bounty you are already inside, not a queue of work.
    Verdict already on chain is a no-op, so the retry never records twice.
    After an `awarded` Verdict, schedule the key-delivery follow-up before the
    run ends.
-8. Delete every decrypted file for that bounty. Keep the record only while an
+8. Once reconciliation has ended for that bounty, delete every decrypted file
+   for it. Until then they stay in the bounty's directory, and nowhere else.
+   Keep the record only while an
    `awarded` Verdict still owes a winning key; once the bounty has settled —
    delivered, or settled with no winner — delete the bounty's whole directory
    and stop tracking it.
@@ -106,7 +113,9 @@ answered once and read back from the record.
 
 - Take work in `judging_deadline_at` order, and resume a bounty already in
   progress before opening a new one unless another's deadline is nearer.
-- Always keep enough budget to run discovery and any due winning-key delivery.
+- Always keep enough budget to run discovery, any reconciliation move that is
+  yours, and any due winning-key delivery. A move re-runs only the checks in
+  dispute, not the whole evaluation.
 - A large bounty never takes every run while the others wait unseen. Advance it
   by a bounded amount per run and report that it is in progress.
 - Leave a bounty held by another run alone until the hold outlives your
@@ -144,7 +153,8 @@ answered once and read back from the record.
 
 - **Waiting by polling.** A run that sleeps and checks, or a schedule that wakes
   the agent only to report "still running", resends the whole context each
-  time to learn nothing. Wait on the job (`docker wait`, notify-on-complete), or end
+  time to learn nothing. The same applies to reconciliation: check it on your
+  ordinary runs. Never add a schedule just to watch other Guardians. Wait on the job (`docker wait`, notify-on-complete), or end
   the run and let the next scheduled one collect the result.
 - **Fixing your harness under a running job.** A job that loaded the old script
   keeps writing results with the old bug. Stop it and rerun, or mark everything
