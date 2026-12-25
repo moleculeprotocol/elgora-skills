@@ -11,7 +11,7 @@ website needs neither file.
 
 Install the CLI on Node.js 24 or 26 from the npm tag that matches the network
 agreed with the Poster, and inspect its commands. Bounties declaring
-`elgora_markdown_bounty_challenge_v1` need the latest CLI (at least 12.0.0):
+`elgora_markdown_bounty_challenge_v2` need CLI 13 or later:
 
 ```sh
 npm install --global @elgora/cli@latest   # mainnet
@@ -25,7 +25,8 @@ elgora-cli help check-challenge
 release being rolled out on the testnet first. A tag selects a version, not a
 network: still pass `--network` as below. If any `help` command reports an
 unknown command, the installed CLI is older than this skill: install again
-from the tag.
+from the tag. If the tag still gives a CLI older than 13, this skill is ahead
+of the release on that network: stop and tell the Poster.
 
 Both deployments in `SKILL.md`'s Mainnet Or Testnet table are built into the
 CLI, which selects one per command: `--network base` for mainnet, the default,
@@ -56,7 +57,7 @@ secret in the host's secret manager, exposed only to the command process.
   write them, and Signing With Your Own Wallet for what each kind of
   account needs.
 - **A private key** as `ELGORA_PRIVATE_KEY`, the default. Use a dedicated
-  wallet funded with only this bounty's escrow and gas: the CLI can spend
+  wallet funded with only this bounty's two deposits and gas: the CLI can spend
   everything the key holds.
 - **A Privy server wallet:** `--signer privy --privy-wallet-id <wallet_id>`,
   plus `--privy-sponsor` if the app sponsors gas, with `PRIVY_APP_ID`,
@@ -66,12 +67,13 @@ secret in the host's secret manager, exposed only to the command process.
 
 Sign only typed data in the `Elgora` domain on the bounty's chain whose
 `verifyingContract` is `elgora_hub` in [`deployments.json`](https://elgora.ai/deployments.json), and send only calls
-to `elgora_hub` or `approve` on `escrow_token` for `elgora_hub`. Smart wallets
+to `elgora_hub`, or `approve` for `elgora_hub` on the prize token and
+`funding.fee_token`. Smart wallets
 and EIP-7702 accounts work: Elgora verifies their signatures on chain.
 
 ### Signing With Your Own Wallet
 
-`--signer-address` is the account that holds the escrow and sends the calls.
+`--signer-address` is the account that holds both deposits and sends the calls.
 What its wallet must do depends on the kind of account:
 
 - **An ordinary account or an EIP-7702 account** (a browser wallet such as
@@ -111,11 +113,12 @@ For a Privy server wallet, attach a policy that allows only:
   deployment's `audience`. Give the message condition the `ApiRequestApproval`
   types without `EIP712Domain` as its schema: the CLI sends them that way, and
   Privy matches only identical types.
-- `eth_sendTransaction` to `escrow_token` for `approve` whose `spender` is
-  `elgora_hub`.
-- `eth_sendTransaction` to `elgora_hub` for `createBounty`, with
-  `escrowAmount` capped at the reward you agreed.
-- `eth_sendTransaction` to `elgora_hub` for `claim`, for a refund.
+- `eth_sendTransaction` to the prize token and to `funding.fee_token` for
+  `approve` whose `spender` is `elgora_hub`, with the amount capped at the
+  deposit you agreed in that token. ElgoraHub can take no more than this.
+- `eth_sendTransaction` to `elgora_hub` for `createBounty`.
+- `eth_sendTransaction` to `elgora_hub` for `claim`, `claimMany` and `expire`,
+  for a refund.
 
 Everything else, `personal_sign` and token transfers included, stays denied.
 Give the wallet an owner (an authorization key) so the policy cannot be
@@ -177,59 +180,76 @@ the one before it worked. Wait and try again; do not treat it as a failure.
 
 ## Publish And Fund
 
-Straight after `review.ready`, publish the unchanged file on the same network:
+Write `terms.json` as [`funding-terms.md`](funding-terms.md) describes. The
+wallet must already hold both deposits, plus gas unless its provider sponsors
+it. Straight after `review.ready`, publish the unchanged file on the same
+network:
 
 ```sh
-elgora-cli poster:publish-fund bounty_challenge.md --network base
+elgora-cli poster:publish-fund bounty_challenge.md terms.json --network base
 ```
 
-The command publishes the exact bytes, checks the returned commitment, chain,
-ElgoraHub and escrow token against its own values, and only then funds. It
-needs enough USDC for the reward and refuses to start without it; the wallet
-pays gas unless its provider sponsors it. With a private key on an ordinary
-account it funds in one transaction with a USDC authorization; every other
-signer sends `approve` for exactly the escrow amount, then `createBounty`. It
-prints one JSON line per step; the last, `publish_fund.bounty_created`, carries
-`bounty_id`, `spec_commitment` and `tx_hash`. Keep all three. They are public.
+The command first simulates the whole funding against the live contracts and
+prints `publish_fund.quote` with the prize, the judging fee, the deposits and
+the modules. It stops there if the terms are refused, the wallet is short or
+the fee is above `max_fee_deposit`; nothing was signed, so fix the cause and
+run it again. It then publishes the exact bytes, checks the returned
+commitment, chain, ElgoraHub and prize token against its own values, and only
+then funds. It sends an `approve` for each deposit whose allowance is too low,
+for exactly that deposit, then `createBounty`. With a private key on an
+ordinary account, a USDC prize may use a signed USDC authorization in place of
+its `approve`.
+
+It prints one JSON line per step; the last, `publish_fund.bounty_created`,
+carries `bounty_id`, `hub_address`, `spec_commitment` and `tx_hash`. Keep all
+four. They are public.
 
 If the command instead ends with `publish_fund.verification_pending` and exit
-code 75, the funding may already be on chain but is not confirmed. **Do not run
-it again:** a rerun funds a second bounty. Look up the `tx_hashes` it printed,
-or the Poster's bounties on ElgoraHub, and continue with the `bounty_id` you
-find there. If the `reason` says ElgoraHub could not be read at a block, the
-RPC had not caught up yet: wait a minute and look again. A lookup that does not
-show the bounty yet is not a sign that it failed.
+code 75, the funding may already be on chain but is not confirmed. Wait a
+minute, then look up the `bounty_id` from `publish_fund.quote` on the website
+or at `GET <api_base_url>/api/bounties/<bounty_id>`. A wallet and a challenge
+always give the same `bounty_id`, and ElgoraHub refuses to create it twice, so
+running the command again cannot fund a second bounty. For the same reason, a
+wallet can fund one challenge file only once.
 
 With `--prepare-only` the command publishes but sends nothing: it prints
-`publish_fund.calls_prepared` with the `approve` and `createBounty` calls for
-the wallet to send itself, in order, from the Poster's address. Then read the
-bounty id from that `BountyCreated` event.
+`publish_fund.calls_prepared` with any `approve` calls and `createBounty` for
+the wallet to send itself, in order, from the Poster's address. Send them soon:
+a raised judging fee makes them fail. The bounty exists once `BountyCreated`
+is emitted.
 
 If publication returns `bounty_challenge_not_ready`, nothing was published:
 the bytes had no ready approval from the last seven days on that deployment,
 so publication reviewed them and they failed. Return to the review loop.
 
-Mainnet funding escrows real USDC. A published challenge whose funding transaction
+Mainnet funding escrows real tokens. A published challenge whose funding transaction
 never lands is harmless: running the command again on the same file yields the
 same `spec_commitment` and tries again. After publication, any material change
 requires a new bounty and a new `spec_commitment`.
 
-Creation pins the configured Guardian roster to the bounty and funds
-winner-take-all escrow. Publishing a challenge never authorizes a later
+Creation pins the modules, the Guardian roster and the dates to the bounty.
+Publishing a challenge never authorizes a later
 Verdict, claim, refund, or delivery action.
 
 ## Follow The Final Result
 
-ElgoraHub finalizes as one of:
+ElgoraHub ends a bounty in one of these ways, and credits what each wallet is
+owed. A credit never expires, and nothing is paid until it is claimed.
 
-- `Awarded`: the winning Solver can claim the reserved winner-take-all award
-  directly. The funding Poster can retrieve and decrypt the winning Submission
-  locally with the same funding wallet once a roster Guardian has delivered
-  its key after settlement.
-- `NoValidSubmission`: the Poster can claim the queued refund.
-- `TimedOut`: the Poster can claim the full escrow refund.
+| Status | What is credited to the Poster |
+| --- | --- |
+| `awarded` | Unused judging fees. The prize goes to the winner. |
+| `no_valid_submission` | The prize the Poster funded, and unused judging fees. |
+| `expired`, `cancelled`, `compromised` | The prize the Poster funded, and the whole fee deposit. |
 
-For an Awarded bounty, retrieve the exact finalized winner. The command creates
+A bounty that is still open after its expiry does not refund itself: anyone may
+send `expire(uint256 bountyId)` to `elgora_hub`, and the credits appear once it
+is mined. The CLI has no command for it, so send it from the Poster's wallet
+tooling.
+
+For an `awarded` bounty, retrieve the winning Submission with the funding
+wallet once a roster Guardian has delivered its key, after settlement is final.
+The command creates
 a one-time key, signs both requests with the funding Poster's key, verifies the
 committed encrypted envelope, and writes the Submission's files and folders
 only to the local output directory, which must be new or empty:
@@ -239,11 +259,12 @@ elgora-cli help poster:open-winning-submission
 elgora-cli poster:open-winning-submission <bounty_id> [output_dir] --network base
 ```
 
-It saves the Solver's Submission, decrypted, as one `.tar.gz` in the output
-directory; unpack it with `tar -xzf`. The website offers the same file.
+It saves each winner's Submission, decrypted, as its own `.tar.gz` in the output
+directory; unpack it with `tar -xzf`. The website offers the same files.
 
-If the winner cannot be opened yet, the error says why in its `next_action`;
-follow it.
+`poster_open_winning_submission.pending` means a Guardian has not delivered that
+winner's key yet: run the command again later. If nothing can be opened yet, the
+error says why in its `next_action`; follow it.
 
 Once you have checked the winning work, the Poster may rate it publicly with
 the same funding wallet: 1 to 5 stars and an optional comment of up to 280
@@ -254,20 +275,23 @@ bounty and it cannot be edited; it changes no outcome.
 elgora-cli poster:feedback <bounty_id> --rating 4 --comment "Saved us a week." --network base
 ```
 
-For a refund, inspect the claim command before using it:
+Check what the Poster is owed after every bounty, an awarded one included, then
+claim it:
 
 ```sh
-elgora-cli help claim
+elgora-cli claim --list <bounty_id> --network base
 elgora-cli claim <bounty_id> --network base
 ```
 
-It sends the claim from the Poster's signer, with the same options as above.
+`--list` sends nothing: it prints `claim.balances` with each token and amount.
+The second command claims every balance in one transaction from the Poster's
+signer, with the same options as above, and ends with `claim.recorded`.
 With `--prepare-only`, it prints `claim.calls_prepared` for the Poster's wallet
 to send instead.
 
 If it ends with `claim.verification_pending` and exit code 75, wait a minute
 and run the same `claim` again. Rerunning cannot pay twice: if the first claim
-landed, the command stops with `Poster has no claimable refund`, which means
+landed, the command stops with `No credited balance`, which means
 the refund is claimed; if it did not land, it is sent again.
 
 ElgoraHub, not this skill or a displayed VerificationRecord, decides
