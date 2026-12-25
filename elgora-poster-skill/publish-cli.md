@@ -207,10 +207,11 @@ four. They are public.
 If the command instead ends with `publish_fund.verification_pending` and exit
 code 75, the funding may already be on chain but is not confirmed. Wait a
 minute, then look up the `bounty_id` from `publish_fund.quote` on the website
-or at `GET <api_base_url>/api/bounties/<bounty_id>`. A wallet and a challenge
-always give the same `bounty_id`, and ElgoraHub refuses to create it twice, so
-running the command again cannot fund a second bounty. For the same reason, a
-wallet can fund one challenge file only once.
+or at `GET <api_base_url>/api/bounties/<bounty_id>`. This command
+always gives the same wallet and challenge the same `bounty_id` on one
+ElgoraHub, which refuses to create it twice, so running it again cannot fund a
+second bounty. For the same reason, it funds a challenge file only once per
+wallet and deployment.
 
 With `--prepare-only` the command publishes but sends nothing: it prints
 `publish_fund.calls_prepared` with any `approve` calls and `createBounty` for

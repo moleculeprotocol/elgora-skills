@@ -81,9 +81,17 @@ fee deposit     = judge fee + protocol fee
 Read `feePerSubmission()` from the evaluation module and `protocolFeeBps()`
 from ElgoraHub. Set `max_fee_deposit` to the result. The deposit is the exact
 quote and never more than this; if a fee rose since you read it, funding stops
-and you agree a new figure with the Poster. Judging is
-paid per Solver who submits; what is not used is credited back to the Poster
-when the bounty ends.
+and you agree a new figure with the Poster.
+
+The deposit is the most judging can cost. What is charged is settled at the
+end, and the rest is credited back to the Poster:
+
+- Judging costs `feePerSubmission()` for each Solver who submitted, except
+  Solvers the Guardians marked as spam. It is charged whether or not anyone
+  wins.
+- The protocol fee is charged only when the bounty is awarded, on the judging
+  actually paid.
+- A bounty that expires, is cancelled or is compromised is charged no fee.
 
 When the prize token is also the fee token, the two deposits are one transfer
 of their sum.

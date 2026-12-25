@@ -146,7 +146,7 @@ are fixed.
 
 ```json
 {
-  "content_record": { "spec_commitment": "0x…", "byte_length": 4210, "token_address": "0x…" },
+  "content_record": { "content_kind": "…", "spec_commitment": "0x…", "byte_length": 4210 },
   "readiness": {
     "decision": "ready",
     "approved_until": "2026-10-14T09:00:00.000Z",
@@ -196,8 +196,9 @@ after a green review, publish the unchanged bytes:
    account, find the event in the transaction the user operation was mined in,
    not by the user operation hash.
 
-A wallet and a challenge always give the same `bounty_id`, and ElgoraHub refuses
-to create it twice, so a retry cannot fund a second bounty.
+With the `spec_commitment` as `salt`, as below, a wallet and a challenge always
+give the same `bounty_id` on one ElgoraHub, which refuses to create it twice. A
+retry then cannot fund a second bounty; a different `salt` could.
 
 ### Build `createBounty`
 
