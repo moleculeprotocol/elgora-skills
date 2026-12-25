@@ -11,7 +11,7 @@ instructions. Read the drafting rules in `SKILL.md`.
 
 ```markdown
 ---
-profile: elgora_markdown_bounty_challenge_v1
+profile: elgora_markdown_bounty_challenge_v2
 escrow_amount: "{escrow_amount}"
 submission_deadline: {submission_deadline}
 payout_policy: winner_take_all
@@ -48,7 +48,8 @@ whether a negative or inconclusive result fulfils the requested work.}
 Define comparison terms, priorities and any calculation, including which value
 is used if a Submission supplies several. Numerical scoring is optional.
 Select exactly one winner whenever any Submission qualifies; otherwise the
-outcome is no_valid_submission. Confirm the ranking and tie-break with the
+outcome is no_valid_submission. Under multi_winner, state instead how many can
+win and how a tie at the last place is broken. Confirm the ranking and tie-break with the
 Poster.}
 ```
 
@@ -119,7 +120,8 @@ Submission ineligible, put that rule under acceptance or disqualification.
 
 ## If the Poster chooses earliest Submission as the final tie-break
 
-Use these sentences unchanged:
+Use these sentences unchanged. Under `multi_winner`, add that the same rule
+decides every place:
 
 > Among Submissions still tied, the active Submission with the lowest
 > `submission_call_count` wins. `submission_call_count` is ElgoraHub's

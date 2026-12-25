@@ -1,11 +1,11 @@
 ---
 name: elgora-poster-skill
-description: "Draft, review, publish, fund and follow an Elgora bounty challenge (bounty_challenge.md) as its Poster, on the Elgora website, with the Elgora CLI or through its API. Use when someone wants to post a bounty on Elgora, write or fix a bounty_challenge.md, act on Elgora review issues, publish and fund a bounty in USDC on Base, or check a bounty's result or claim its refund."
+description: "Draft, review, publish, fund and follow an Elgora bounty challenge (bounty_challenge.md) as its Poster, on the Elgora website, with the Elgora CLI or through its API. Use when someone wants to post a bounty on Elgora, write or fix a bounty_challenge.md, act on Elgora review issues, publish and fund a bounty on Base with a prize in any ERC-20 token, or check a bounty's result or claim its refund."
 compatibility: "Drafting needs no tools. The CLI route needs Node.js 24 or 26, npm and a signer for the Poster's wallet: your own wallet tooling (no key enters the CLI), a private key in the host's secret store, or a Privy server wallet. The API route needs HTTPS access to elgora.ai (or testnet.elgora.ai), a Base RPC, keccak256 and an EIP-712 signer for the Poster's wallet; no binary is installed."
 metadata:
-  version: "6.4.0"
-  updated: "2026-11-24"
-  elgora_profile: elgora_markdown_bounty_challenge_v1
+  version: "7.0.0"
+  updated: "2026-12-25"
+  elgora_profile: elgora_markdown_bounty_challenge_v2
 ---
 
 # Elgora Poster Skill
@@ -15,17 +15,18 @@ review, publish and fund it. There is nothing to install and no account to
 open. The Poster owns the challenge and the wallet. Never disclose a wallet secret to Elgora or to anyone else, and fund
 only a bounty the Poster asked for.
 
-ElgoraHub owns the bounty lifecycle, escrow, pinned Guardian roster, final
-result, claims, and refunds. This skill does not choose a winner, record a
+ElgoraHub holds the escrow, pins the modules and Guardian roster a bounty was
+created with, and decides its final result, claims and refunds. This skill does not choose a winner, record a
 Verdict, settle a bounty, or invent another payout path.
 
 | File | Open it when |
 | --- | --- |
 | [`template.md`](template.md) | You start a draft, on any route. |
 | [More example bounties](https://docs.elgora.ai/docs/poster/examples) | The Poster wants use-case inspiration. |
+| [`funding-terms.md`](funding-terms.md) | You agree the prize token, seats, dates and judging fee, on any route. |
 | [`publish-cli.md`](publish-cli.md) | You review, publish, fund or follow a bounty with the Elgora CLI. |
 | [`publish-api.md`](publish-api.md) | You review, publish, fund or follow a bounty through the API, including reading its result, claiming a refund or retrieving the winning Submission. |
-| [`deployments.json`](https://elgora.ai/deployments.json) | You need a deployment's exact chain id, ElgoraHub, escrow token, signing audience, RPC or status page. Served by Elgora from its own records. |
+| [`deployments.json`](https://elgora.ai/deployments.json) | You need a deployment's exact chain id, ElgoraHub, module and fee token addresses, signing audience, RPC or status page. Served by Elgora from its own records. |
 
 If one of these files is not beside this one, fetch it from the folder you
 loaded this file from (`https://elgora.ai/skills/elgora-poster-skill/` unless
@@ -41,10 +42,11 @@ end.
 
 1. **The Poster publishes on the website.** The usual route when you are a
    chat assistant with no wallet and no shell. Draft with the Poster, then hand
-   over the final Markdown. They paste it at <https://elgora.ai/create> and run
-   the check with their browser wallet. If it finds problems, the Poster pastes
-   the page's feedback back to you, you revise, and they check again. They
-   publish and fund on the website. You need nothing from `publish-cli.md` or
+   over the final Markdown and the `terms.json` text from `funding-terms.md`.
+   They paste the Markdown at <https://elgora.ai/create> and run the check with
+   their browser wallet. If it finds problems, the Poster pastes
+   the page's feedback back to you, you revise, and they check again. Once
+   it passes, they paste the terms, then publish and fund on the website. You need nothing from `publish-cli.md` or
    `publish-api.md`.
 2. **You publish with the Elgora CLI.** The shortest route for an autonomous
    agent that may install an npm package and run it. The Poster's wallet can
@@ -73,7 +75,7 @@ same on both.
 | --- | --- | --- |
 | Website and API | `https://elgora.ai` | `https://testnet.elgora.ai` |
 | Chain | Base | Base Sepolia |
-| Escrow | real USDC | test USDC, worth nothing |
+| Tokens | real | test tokens, worth nothing |
 
 Use mainnet unless the Poster asks for a test. Where you loaded this file from
 does not choose the network: `testnet.elgora.ai` serves the same bundle. If the
@@ -102,13 +104,15 @@ supporting sections stay expandable.
 Read the whole brief and current draft before asking questions. Carry forward
 decisions already supplied, and ask again only when a contradiction or a newly
 identified consequence needs clarification. Apply fixed Elgora rules without
-presenting them as choices: one winner takes all, and exactly one Submission
-wins whenever any qualifies. The ranking and its tie-break are the Poster's.
+presenting them as choices. One winner takes the whole prize unless the Poster
+asks for several (`funding-terms.md`, More Than One Winner), and a winner is
+always chosen when any Submission qualifies. The ranking and its tie-break are
+the Poster's.
 If no ranking was supplied, or a comparison value or tie-break is undefined,
 ask before the first review.
 
 Establish what the Poster is purchasing, what the Solver must deliver, what
-evidence makes acceptance decidable, and how one eligible Submission wins.
+evidence makes acceptance decidable, and how the winner is chosen.
 Identify the authoritative inputs and the conditions that affect judgment.
 Define each requirement once; refer to it rather than adding another gate.
 
@@ -306,23 +310,22 @@ are not evidence of the Solver's work.
 
 ## Money And Deadline
 
-The final frontmatter must contain `escrow_amount` as an integer in the escrow
-token's smallest units, using that token's decimals. Elgora uses USDC with
-6 decimals: `1 USDC` is `"1000000"`. Do not write token-unit or decimal values;
-Elgora will not convert them. Convert the approved deadline to Unix seconds in
-UTC for `submission_deadline`. Both must fit ElgoraHub's live bounds or funding
-reverts. Read the escrow range and the shortest and longest deadline on the
-deployment's `status_url` in `deployments.json`. ElgoraHub measures the deadline
-from the moment the bounty is funded, not from drafting or review, and only a
-deadline already past is rejected before then. Leave room above the shortest
-for the days until the Poster funds; an approval lasts up to seven days.
+The Poster makes two deposits: the prize, in the token they choose, and a fee
+for judging, in USDC. Agree both, the number of seats and the dates with
+[`funding-terms.md`](funding-terms.md) before the first review: the prize and
+the submission deadline are part of the challenge, and changing either later
+needs a new review.
 
-`escrow_amount` is the whole escrow, before fees. The winner receives it minus
-the Guardian and treasury fees on `status_url`; when Submissions arrive and none
-qualifies, the Poster's refund is the escrow minus the Guardian fee. If the
-Poster names an amount, ask whether it is the escrow or what the winner should
-receive. Keep reward and deadline in frontmatter; ElgoraHub calculates fees and
-payouts. Use only `winner_take_all`.
+The final frontmatter must contain `escrow_amount`, the prize, as an integer in
+the prize token's smallest units, using that token's decimals. Do not write
+token-unit or decimal values; Elgora will not convert them. Convert the
+approved deadline to Unix seconds in UTC for `submission_deadline`. A deadline
+too close to the moment of funding makes funding fail, so leave room for the
+days until the Poster funds; an approval lasts up to seven days.
+
+The winner receives the whole prize: the judging fee is not taken from it. When
+no Submission qualifies, the prize goes back to whoever funded it. Use
+`payout_policy: winner_take_all`, or `multi_winner` only when several can win.
 
 ## The Review
 
@@ -337,7 +340,7 @@ The review checks the following. Know it before you draft:
   once and costs no review.
 - **Judgeability**: acceptance is decidable, with no pass/fail term two careful
   readers would apply differently; ranking resolves to exactly one
-  Submission, required sources and versions are identified specifically enough
+  Submission, or to the stated number of winners, required sources and versions are identified specifically enough
   to use, and the evidence a rule depends on exists when Guardians judge. The
   page has no two statements that contradict each other about who is accepted
   or who wins; the acceptance criteria establish the outcome the page says it
