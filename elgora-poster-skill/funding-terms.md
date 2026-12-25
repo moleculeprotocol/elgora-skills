@@ -41,7 +41,7 @@ whole tokens before anything is signed.
 | `prize_token` | The prize's ERC-20 contract on the bounty's chain. See The Prize Token. |
 | `roster_id` | The Guardian roster that judges. `"1"` is Elgora's own. |
 | `seats` | How many Solvers may submit, 1 to 100. Resubmitting uses no new seat. |
-| `minimum_fund` | The smallest top-up anyone may add to the prize later. Use `escrow_amount` unless the Poster wants smaller ones. |
+| `minimum_fund` | Required with `funding.lifecycle`. The smallest top-up anyone may add to the prize later. Use `escrow_amount` unless the Poster wants smaller ones. |
 | `judging_deadline` | When Guardians must have finished, as `2027-02-07T12:00:00Z`: whole seconds, UTC. |
 | `expiry` | When an unsettled bounty can be refunded, in the same form. |
 | `max_fee_deposit` | The most the Poster agrees to deposit for judging. See The Judging Fee. |
@@ -74,7 +74,7 @@ the prize token is:
 
 ```text
 judge fee       = feePerSubmission() × seats
-protocol fee    = judge fee × protocolFeeBps() ÷ 10000
+protocol fee    = judge fee × protocolFeeBps() ÷ 10000, rounded down
 fee deposit     = judge fee + protocol fee
 ```
 
@@ -86,7 +86,7 @@ and you agree a new figure with the Poster.
 The deposit is the most judging can cost. What is charged is settled at the
 end, and the rest is credited back to the Poster:
 
-- Judging costs `feePerSubmission()` for each Solver who submitted, except
+- Judging costs `feePerSubmission()`, as it was at funding, for each Solver who submitted, except
   Solvers the Guardians marked as spam. It is charged whether or not anyone
   wins.
 - The protocol fee is charged only when the bounty is awarded, on the judging
@@ -109,8 +109,8 @@ in seconds:
 | Judging deadline to expiry | `MIN_SETTLEMENT_WINDOW()` |
 
 The first gap counts from the moment the bounty is funded, not from drafting or
-review, so leave room for the days until then. Put the expiry at least a few
-days after the judging deadline: settlement has to land before it. It can be at
+review, so leave room for the days until then. Put the expiry about three
+days or more after the judging deadline: settlement has to land before it. It can be at
 most 365 days after funding.
 
 Judging starts only once submissions close, so a later judging deadline gives
@@ -146,7 +146,7 @@ it:
 1. Set `payout_policy: multi_winner` in the challenge, and say there how many
    can win, how they are ranked and how a tie at the last place is broken.
 2. Set `modules.distribution` to `funding.top_k_distribution`.
-3. Add one weight per place, best first, up to ten:
+3. Add `top_k` at the top level of `terms.json`, with one weight per place, best first, up to ten, each a whole number above 0:
 
    ```json
    "top_k": { "mode": "fixed_shares", "weights": ["6000", "4000"] }

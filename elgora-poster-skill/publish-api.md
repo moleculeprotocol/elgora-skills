@@ -57,7 +57,7 @@ Each call takes two requests:
    | `endpointId` | `"<METHOD> <pathname>"`, method uppercased, no host, no query |
    | `audience` | the deployment's `audience`: the lowercased host of its `api_base_url` |
    | `bodyHash` | `keccak256` of the exact body bytes (`keccak256("")` for none) |
-   | `query` | the query string through `URLSearchParams`, so `poster_address` and any `previous_spec_commitment` are signed |
+   | `query` | the query string through `URLSearchParams`, so every parameter you send is signed: `poster_address`, `prize_token` on Publish and any `previous_spec_commitment` on Review |
    | `blockNumber`, `blockHash` | `error.block_number` and `error.block_hash` from the `401` |
 
    The types are `ApiRequestApproval: [endpointId string, audience string,
@@ -178,8 +178,10 @@ after a green review, publish the unchanged bytes:
 2. **Check it before you sign anything.** `spec_commitment` must equal the one
    you computed, `chain_id` and `hub_address` the deployment's, and
    `token_address` your prize token. Stop if any differs.
-3. **Build `createBounty` yourself** as below, and simulate it from the Poster's
-   address together with the approvals.
+3. **Build `createBounty` yourself** as below, and simulate the
+   approvals and `createBounty` as one sequence from the Poster's address, with
+   `eth_simulateV1` (viem's `simulateCalls`). A plain `eth_call` of
+   `createBounty` fails before the approvals are mined.
 4. **Fund** from the Poster's wallet on the deployment's chain. It needs the
    prize, the fee deposit and some ETH for gas, unless the wallet's provider
    sponsors it. Send `approve(<elgora_hub>, <deposit>)` on the prize token and
@@ -198,7 +200,10 @@ after a green review, publish the unchanged bytes:
 
 With the `spec_commitment` as `salt`, as below, a wallet and a challenge always
 give the same `bounty_id` on one ElgoraHub, which refuses to create it twice. A
-retry then cannot fund a second bounty; a different `salt` could.
+retry then cannot fund a second bounty; a different `salt` could. If you are
+unsure whether funding landed, read `computeBountyId(address poster, bytes32
+specCommitment, bytes32 salt)` on `elgora_hub`, wait a minute and look that id
+up at `GET /api/bounties/<bounty_id>`.
 
 ### Build `createBounty`
 
@@ -224,7 +229,7 @@ event BountyCreated(uint256 indexed bountyId, address indexed poster, bytes32 sp
 | `modules` | the four `modules` addresses |
 | `moduleData.lifecycle` | `abi.encode(uint64 submissionDeadline, uint64 judgingDeadline)`, in Unix seconds |
 | `moduleData.admission` | `abi.encode(uint32 seats)` |
-| `moduleData.evaluation` | `abi.encode(uint256 rosterId, uint256 winners)`; `winners` is 1 for `winner_take_all` |
+| `moduleData.evaluation` | `abi.encode(uint256 rosterId, uint256 winners)`; `winners` is 1 for `winner_take_all`, or the number of `top_k.weights` for `multi_winner` |
 | `moduleData.distribution` | empty (`0x`) for one winner; for `top_k`, `abi.encode(uint8 mode, uint256[] weights)`, mode 0 for `fixed_shares` and 1 for `proportional` |
 | `hooks` | `fundGates` holds `minimum_fund.hook` with config `abi.encode(uint256 amount)`; `submitGates` and `observers` are empty |
 | `prizeFunding`, `feeFunding` | all zeros: ElgoraHub uses your `approve` |
@@ -266,7 +271,7 @@ owed. A credit never expires, and nothing is paid until it is claimed.
 
 | Status | What is credited to the Poster |
 | --- | --- |
-| `awarded` | Unused judging fees. The prize goes to the winner. |
+| `awarded` | Unused judging fees. The prize goes to the winner or winners. |
 | `no_valid_submission` | The prize the Poster funded, and unused judging fees. |
 | `expired`, `cancelled`, `compromised` | The prize the Poster funded, and the whole fee deposit. |
 
@@ -280,7 +285,7 @@ To claim, read `owed(uint256 bountyId, address token, address beneficiary)` on
 too. Then send `claim(uint256 bountyId, address token, address beneficiary)`
 from the funding wallet for each token with a balance.
 
-For an `awarded` bounty, open the winning Submission once settlement is final and
+For an `awarded` bounty, open each winning Submission once settlement is final and
 a roster Guardian has delivered its key. If it cannot be opened yet, the error
 says why in its `next_action`; follow it. The two signed requests and the local
 decryption and checks are in the API reference:

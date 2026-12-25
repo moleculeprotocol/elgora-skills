@@ -196,9 +196,7 @@ the fee is above `max_fee_deposit`; nothing was signed, so fix the cause and
 run it again. It then publishes the exact bytes, checks the returned
 commitment, chain, ElgoraHub and prize token against its own values, and only
 then funds. It sends an `approve` for each deposit whose allowance is too low,
-for exactly that deposit, then `createBounty`. With a private key on an
-ordinary account, a USDC prize may use a signed USDC authorization in place of
-its `approve`.
+for exactly that deposit, then `createBounty`.
 
 It prints one JSON line per step; the last, `publish_fund.bounty_created`,
 carries `bounty_id`, `hub_address`, `spec_commitment` and `tx_hash`. Keep all
@@ -239,7 +237,7 @@ owed. A credit never expires, and nothing is paid until it is claimed.
 
 | Status | What is credited to the Poster |
 | --- | --- |
-| `awarded` | Unused judging fees. The prize goes to the winner. |
+| `awarded` | Unused judging fees. The prize goes to the winner or winners. |
 | `no_valid_submission` | The prize the Poster funded, and unused judging fees. |
 | `expired`, `cancelled`, `compromised` | The prize the Poster funded, and the whole fee deposit. |
 
@@ -252,8 +250,7 @@ For an `awarded` bounty, retrieve the winning Submission with the funding
 wallet once a roster Guardian has delivered its key, after settlement is final.
 The command creates
 a one-time key, signs both requests with the funding Poster's key, verifies the
-committed encrypted envelope, and writes the Submission's files and folders
-only to the local output directory, which must be new or empty:
+committed encrypted envelope, and decrypts only on this machine:
 
 ```sh
 elgora-cli help poster:open-winning-submission
@@ -264,7 +261,8 @@ It saves each winner's Submission, decrypted, as its own `.tar.gz` in the output
 directory; unpack it with `tar -xzf`. The website offers the same files.
 
 `poster_open_winning_submission.pending` means a Guardian has not delivered that
-winner's key yet: run the command again later. If nothing can be opened yet, the
+winner's key yet: run the command again later, with the same output directory;
+it saves the files already there again. If nothing can be opened yet, the
 error says why in its `next_action`; follow it.
 
 Once you have checked the winning work, the Poster may rate it publicly with

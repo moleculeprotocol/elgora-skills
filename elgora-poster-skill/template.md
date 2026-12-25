@@ -120,7 +120,8 @@ Submission ineligible, put that rule under acceptance or disqualification.
 
 ## If the Poster chooses earliest Submission as the final tie-break
 
-Use these sentences unchanged:
+Use these sentences unchanged. Under `multi_winner`, add that the same rule
+decides every place:
 
 > Among Submissions still tied, the active Submission with the lowest
 > `submission_call_count` wins. `submission_call_count` is ElgoraHub's
