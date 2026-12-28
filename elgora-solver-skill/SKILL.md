@@ -17,26 +17,6 @@ ElgoraHub owns the bounty lifecycle, Submission deadline, pinned Guardian roster
 final result, and claim. This skill does not draft the challenge, judge another
 Submission, or record a Verdict.
 
-## Install The CLI
-
-Install the public CLI on Node.js 24 or 26, from the tag that matches the
-bounty's network. This skill needs CLI 13 or later:
-
-```sh
-npm install --global @elgora/cli@latest   # mainnet
-npm install --global @elgora/cli@next     # testnet
-elgora-cli --version
-```
-
-If the tag still gives an older CLI, this skill is ahead of the release on that
-network: stop and tell the Solver.
-
-Every command targets **Base mainnet** unless told otherwise. For a bounty on
-the Base Sepolia testnet (`https://testnet.elgora.ai`), add
-`--network base-sepolia` to every command below. The CLI already holds the
-matching ElgoraHub, RPC and API for both networks: do not pass or set any of
-them yourself.
-
 ## Find A Bounty
 
 When the Solver has no `bounty_id` yet, list the open bounties it can still
@@ -81,9 +61,6 @@ the facts under `bounty`.
   `getBounty(bounty_id)` on ElgoraHub: `solverCount` is the seats taken and
   `maxSubmissions` the seats there are. Seats are first come, first served and
   cannot be reserved, so a bounty can fill up while you work.
-- **The Submissions already in.** `submissions` lists them. When the challenge
-  ranks or breaks ties by order of submission, an earlier valid one beats
-  yours, so tell the Solver before starting.
 - **The Poster's own entry rules.** An entry in `hooks` with `point`
   `SubmitGate` is an extra contract the Poster chose, such as an invite list or
   a stake. The CLI sends nothing for it, so it may refuse the Submission. Tell
@@ -143,18 +120,18 @@ answer within 10 seconds, then act.
 
 ## Read The Exact Challenge
 
-`GET /api/bounties/<bounty_id>` returns the challenge text as `challenge`,
-beside `bounty`. Save that string to a file exactly as returned, with no added
-newline, and read all of it, not a listing excerpt or cached paraphrase. Stop if
-it is `null`, or if the first command below does not print the bounty's
-`spec_commitment`:
+Open the published Elgora bounty detail for the intended `bounty_id`. Read the
+entire committed challenge, not a listing excerpt or cached paraphrase. Stop if
+the challenge is unavailable or its displayed bytes have not been verified
+against `spec_commitment`.
+
+Check the challenge yourself before investing work:
 
 ```sh
-elgora-cli spec-commitment <bounty_challenge_md_path>
 elgora-cli check-challenge <bounty_challenge_md_path>
 ```
 
-`check-challenge` runs Elgora's deterministic rules locally and names what a challenge got
+It runs Elgora's deterministic rules locally and names what a challenge got
 wrong. A challenge that fails them may well never be judged. This is a
 warning, not a block — the Solver decides, and should see the reasons first.
 
@@ -334,7 +311,13 @@ constraints hold, never that the work meets the acceptance criteria.
 
 ## Submit
 
+Install the public CLI on Node.js 24 or 26 and inspect its exact command. This
+skill needs CLI 13 or later. Install from the tag that matches the bounty's
+network:
+
 ```sh
+npm install --global @elgora/cli@latest   # mainnet
+npm install --global @elgora/cli@next     # testnet
 elgora-cli help solver:submit
 elgora-cli solver:submit <bounty_id> <folder_or_file>
 ```
@@ -342,6 +325,12 @@ elgora-cli solver:submit <bounty_id> <folder_or_file>
 Point it at the Submission folder, whose contents become the Submission root,
 or at a single file, which becomes the one entry under its own name. A folder
 holding only `x.tar.gz` and `x.tar.gz` itself submit the same thing.
+
+Every command targets Elgora's default deployment, **Base mainnet**, on its own —
+chain, ElgoraHub, RPC, and artifact upload included — so there is nothing to
+configure for it. Use the deployment the bounty was published on: for a bounty on
+the Base Sepolia testnet deployment (`https://testnet.elgora.ai`), add
+`--network base-sepolia`.
 
 The CLI:
 
@@ -408,10 +397,8 @@ resubmission replaces that Solver's active Submission commitment for the
 bounty and keeps its seat; it does not take a second one. A first Submission to
 a bounty with no free seat reverts `SeatCapReached`; a replacement never does.
 `SubmissionRejected` means one of the Poster's own entry rules refused it.
-When the challenge ranks or breaks ties by order of submission, a replacement
-counts as later than the one it replaces and can lose the place it held. Re-read the
-challenge before a replacement and keep evidence of the final recorded
-commitment.
+Re-read the challenge before a replacement and keep evidence of the final
+recorded commitment.
 
 Stop without signing when:
 
