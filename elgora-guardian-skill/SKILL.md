@@ -699,15 +699,11 @@ elgora-cli guardian:verdict <bounty_id> no_valid_submission <verdict_body_path>
 The command takes no payout argument: the bounty's terms already fix how the
 prize is split.
 
-**Mark spam only for a Submission that is no attempt at the task**: random or
-filler bytes, or content that has nothing to do with the challenge. Add
-`--spam <solver>` for each such Solver, before the bounty id. A failed, weak,
-late, incomplete or disqualified attempt is not spam, and neither is one you
-could not open. Being disqualified neither makes nor stops a Submission being
-spam: only its content decides. When unsure, do not mark it. A Solver is marked once two-thirds
-of the roster list it; judging is then not charged for that Submission, and a
-Solver who had to stake to enter can lose the stake. Say in the Verdict body why
-each one is spam. Never mark a Solver you name as a winner.
+**Mark spam only when a Submission is clearly no attempt at the task. When
+unsure, do not mark it.** Add `--spam <solver>` for each such Solver, before the
+bounty id. A Solver is marked once two-thirds of the roster list it; judging is
+then not charged for that Submission, and a Solver who had to stake to enter can
+lose the stake. Never mark a Solver you name as a winner.
 
 The award command rechecks each exact Solver–Submission envelope and current
 ElgoraHub pair. Both forms publish the exact written Verdict, recompute and read
