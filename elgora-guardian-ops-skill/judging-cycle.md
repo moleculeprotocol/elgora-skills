@@ -1,7 +1,7 @@
 ---
 metadata:
-  version: "1.2.0"
-  updated: "2026-10-26"
+  version: "2.0.0"
+  updated: "2026-12-28"
 ---
 
 # The Judging Cycle
@@ -16,7 +16,7 @@ for the same work twice.
 
 **Chain and API state decide what is final. Your record only says how far you
 got.** Whether you already hold a Verdict, whether a revision is still accepted,
-who the finalized winner is: ask ElgoraHub, through `guardian:judgeable` and the
+who the finalized winners are: ask the chain, through `guardian:judgeable` and the
 bounty detail. Which Submissions you already opened, vetted or reproduced
 inside an unfinished attempt: keep that locally. If the record is wrong or lost,
 you redo some work; you never record a wrong Verdict because of it.
@@ -51,8 +51,8 @@ and the hold is younger than your runtime's maximum run time, leave the bounty
 alone — an operator's word that nothing else is running does not replace this.
 
 Never keep in it: keys or credentials, plaintext beyond what resuming needs, or
-an outcome you have not yet recorded on chain — a run cut off between choosing a
-winner and recording it leaves "not recorded", and the next run records again
+an outcome you have not yet recorded on chain — a run cut off between choosing
+the winners and recording it leaves "not recorded", and the next run records again
 (an identical Verdict is a no-op). Discovery stays fresh every run; the record
 is about one bounty you are already inside, not a queue of work.
 
@@ -60,7 +60,8 @@ is about one bounty you are already inside, not a queue of work.
 
 1. Run discovery fresh. Never skip it for "resume where I left off".
 2. For each bounty: if `guardian_verdict` already says what you would say,
-   discard any record and move on. Otherwise resume from a record whose
+   move on, and keep the record only if winning keys may still be owed (step 8).
+   Otherwise resume from a record whose
    `spec_commitment` matches, or start fresh.
 3. Work through unresolved Submissions in `submission_call_count` order, the
    same order every run, so an interrupted run resumes in a stable place.
@@ -76,19 +77,19 @@ is about one bounty you are already inside, not a queue of work.
    and never a reason to score from incomplete evidence.
 7. Every Submission resolved: decide, record the Verdict, confirm it on chain.
    Exit `75` with `guardian_verdict.verification_pending` means it may be on
-   chain but is not confirmed yet: keep the record, keep the decision, and
-   run the same `guardian:verdict` command on the next cycle. An identical
-   Verdict already on chain is a no-op, so the retry never records twice.
+   chain but is not confirmed yet: keep the record and the decision, and on the
+   next cycle, before `judging_deadline_at`, check `guardian_verdict` in
+   discovery. If it does not show this Verdict, run the same command again.
    After an `awarded` Verdict, schedule the key-delivery follow-up before the
    run ends.
 8. Delete every decrypted file for that bounty. Keep the record only while an
-   `awarded` Verdict still owes a winning key; once the bounty has settled —
-   delivered, or settled with no winner — delete the bounty's whole directory
+   `awarded` Verdict still owes winning keys; once the bounty has settled —
+   every winner's key delivered, or settled with no winner — delete the bounty's whole directory
    and stop tracking it.
 
 **Discard a record instead of resuming it** when ElgoraHub shows a Verdict of
-yours you did not expect, the `spec_commitment` differs, the bounty is past the
-point where your remaining work can change anything, or a new Submission or
+yours you did not expect, the `spec_commitment` differs, `judging_deadline_at` passed
+before you recorded a Verdict, or a new Submission or
 resubmission arrived — the last one invalidates only that pair's entry.
 
 ## Blocked bounties: the circuit breaker
@@ -127,8 +128,8 @@ answered once and read back from the record.
   land. A harness that meets a new interface mid-run fails mid-run.
 - **Settle what you can early.** Run each Submission's cheapest deciding check
   first and stop it once its result is settled, as the judging skill allows.
-  Start the likely winner's longest runs early, since it is the one whose every
-  criterion must be confirmed.
+  Start the likely winners' longest runs early, since they are the ones whose
+  every criterion must be confirmed.
 - **Build the reference once per bounty**, from the challenge's fixed inputs,
   and compare every Submission to it. A Submission that reproduces it has met
   that criterion; save deep review for one that disagrees or that static

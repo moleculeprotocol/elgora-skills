@@ -2,23 +2,36 @@
 name: elgora-guardian-skill
 description: Open, judge, and record independent Verdicts for Elgora bounty Submissions as a selected Guardian.
 metadata:
-  version: "7.3.0"
-  updated: "2026-11-18"
+  version: "8.0.0"
+  updated: "2026-12-28"
 ---
 
 # Elgora Guardian Skill
 
 Help one Guardian independently judge the active Solver Submissions for a bounty,
-publish one written Verdict, and record the same current Verdict on ElgoraHub.
+publish one written Verdict, and record the same Verdict on chain.
 The Guardian controls its own keys and transaction. Never expose a private
 Submission, sign for another Guardian, or record a Verdict that was not reached
 from the committed challenge and successfully opened Submissions.
 
-ElgoraHub owns the pinned Guardian roster, current on-chain Verdicts, final
-result, claims, and refunds. Every selected Guardian must record a Verdict when
-able; ElgoraHub finalizes only when two-thirds of the pinned roster's current
-Verdicts match. This is not unanimity and there is no additional coordination
-or approval gate.
+ElgoraHub holds the escrow and the final result, claims and refunds. The
+evaluation contract each bounty pinned holds its Guardian roster and the current
+Verdicts. Every selected Guardian must record a Verdict when able, **before
+`judging_deadline_at`**: nothing is accepted after it.
+
+A result needs two-thirds of the pinned roster to record the same decision: the
+same outcome, the same winners in the same order, and the same Submissions.
+Settlement follows from that:
+
+| At the judging deadline | Result |
+| --- | --- |
+| Two-thirds agree on one decision | That decision |
+| Two-thirds recorded a Verdict but did not agree | `no_valid_submission`: no Solver is paid |
+| Fewer than two-thirds recorded a Verdict | No result: it stays `open`, then expires at `expiry`, and no Solver is paid |
+
+Spam marks are counted separately and need not match for Verdicts to agree.
+
+There is no additional coordination or approval gate.
 
 ## Where Your Rules Come From
 
@@ -45,7 +58,7 @@ same question every cycle is the most expensive thing a Guardian can do.
 
 ## Setup
 
-The host needs little: `@elgora/cli` (at least 12.0.0) on a supported Node
+The host needs little: `@elgora/cli` (at least 13.0.0) on a supported Node
 (every command refuses to start outside its `engines` range), your signing and decryption keys exposed
 to the commands that use them, a funded roster account, model credit, a sandbox,
 and a place to keep per-bounty records. Each X25519 key is configured under this
@@ -209,9 +222,11 @@ top-level JSON array shaped as:
 ```json
 [
   {
+    "chain_id": 8453,
+    "hub_address": "0x...",
     "bounty_id": "<decimal id>",
     "judging_deadline_at": "4102444800",
-    "settlement_timeout_at": "4102448400",
+    "expiry": "4102704000",
     "guardian_verdict": null,
     "submissions": [
       {
@@ -231,17 +246,11 @@ indexer lag, or a provider error into a Verdict. A wrapping script must treat
 empty output as "nothing to do" before it tries to parse anything, not as a
 failure.
 
-**A past `judging_deadline_at` does not remove a bounty from this list.** The
-command lists every bounty still Open once its reveal delay has elapsed, and
-reports the deadline without filtering on it — matching what ElgoraHub accepts:
-your own first Verdict while the bounty is Open, before or after that deadline.
-A past-deadline bounty you have not judged is ordinary work, not a leftover.
-
-What removes a bounty is settlement, so this command is discovery only: it
-leaves the list once it stops being Open, including one that settles `Awarded`
-and still needs its winning key delivered. Never poll it to track settlement or
-a pending key delivery; read the bounty detail or subgraph instead (see
-"Deliver The Winning-Solution Key" below).
+**The list holds only bounties you can record a Verdict on now**: Submissions
+have closed, at least one exists, and `judging_deadline_at` has not passed. A
+bounty that leaves the list is therefore not proof that it settled. Never poll
+this command to track settlement or a pending key delivery; read the bounty
+detail or subgraph instead (see "Deliver The Winning-Solution Keys" below).
 
 Discovery is deployment-wide and advisory, not personalized selection. Open each
 published bounty detail and continue only when it shows commitment-verified
@@ -249,8 +258,9 @@ challenge bytes and this Guardian account in the hash-verified pinned roster.
 Skip every other record.
 
 `guardian_verdict` is personalized: this Guardian's own current Verdict for that
-bounty, or `null`, shaped as `{"outcome", "winner",
-"awarded_submission_commitment", "report_commitment"}`. It never suppresses a
+bounty, or `null`, shaped as `{"outcome", "spam", "winners",
+"submission_commitments", "report_commitment"}`. `winners` and
+`submission_commitments` pair up by position, best first. It never suppresses a
 write — see Timing And Revisions for how to use it before re-judging.
 
 Keep `solver` and `submission_commitment` together as one pair. Never copy a
@@ -353,15 +363,16 @@ stays with that Submission, and every other one is judged to the end:
   Submission and write their findings into the record first. The unjudged one
   then blocks the Verdict only if its result could change the outcome under the
   challenge's own winner rule: under an earliest-valid rule, a Submission filed
-  after one already found valid cannot; under a ranking rule, any unjudged
+  after enough valid ones to fill every winning place cannot; under a ranking rule, any unjudged
   Submission can, and so can any unjudged one before `no_valid_submission`.
   Where it cannot, record the Verdict and name that Submission in the body as
   not judged, with the operational reason — never as disqualified or failing.
   Where it can, the bounty is category 3, and the next cycle judges that one
   Submission, not the set.
 
-Re-attempt a category 3 bounty on your **next cycle**, from the record rather
-than from the start. No one tells you a condition has cleared, so the next cycle
+Re-attempt a category 3 bounty on your **next cycle**, while
+`judging_deadline_at` is still ahead, from the record rather than from the
+start. No one tells you a condition has cleared, so the next cycle
 is simply a fresh attempt: a retrieval or download that timed out may well
 succeed, while a missing capability or a runner that cannot afford a legal
 Submission fails the same way until its operator supplies it — and recording no
@@ -571,8 +582,26 @@ is how independent Guardians land on the same answer without coordinating. A
 Poster's clarification from outside the page is never a source, whichever way
 it points.
 
-Use `no_valid_submission` only when there are zero active Submissions, or when
-every successfully opened Submission substantively fails the challenge.
+Use `no_valid_submission` only when every successfully opened Submission
+substantively fails the challenge. A bounty with no Submissions takes no
+Verdict: it settles by itself.
+
+**How many winners.** The challenge's `payout_policy` says whether one Solver
+wins (`winner_take_all`) or several can (`multi_winner`), and the page says how
+many and how they rank. Then:
+
+- Name every valid Submission that reaches a winning place, best first. The
+  order is part of the decision and can decide who is paid what, so apply the
+  ranking and tie-break rules to every place, not only the first.
+- Never fill a place with a Submission that fails the acceptance criteria. Fewer
+  valid Submissions than places means fewer winners.
+- The bounty also has a cap fixed on chain. Read `maxWinners` when the page says
+  several can win: send an `eth_call` to the `Evaluation` module, listed in
+  `bounty.modules` of `GET /api/bounties/<bounty_id>`. Its data is `0xf6d43f2d`,
+  then the ElgoraHub address and the bounty id in hexadecimal without `0x`, each
+  left-padded with zeros to 64 digits. The answer is the cap in hexadecimal. If the page promises
+  more places than the cap, name the best up to the cap and say so in the
+  Verdict. If it names one winner, name one, whatever the cap.
 
 Judge to the outcome, never past it and never short of it. Short of it: a
 bounty that needs more time than one run is resumed on the next, never
@@ -581,10 +610,10 @@ listings instead of the stated procedure, and an unjudged bounty is never
 `no_valid_submission`. Past it: a Submission that reproduces your reference has
 met that criterion; one proven failure of an acceptance criterion settles a
 Submission; under a ranking rule a measurement stops once even its best result
-could not change the winner (name that bound). Only the winner needs every
+could not reach a winning place (name that bound). Only the winners need every
 criterion confirmed.
 
-Before recording, compute the deciding numbers — scores, ranks, the winner — a
+Before recording, compute the deciding numbers — scores, ranks, the winners and their order — a
 second, independent way from the raw results, and record nothing until both
 agree. A scorer bug otherwise goes on chain.
 
@@ -628,7 +657,8 @@ verbatim error with any status code, what must change), and move on to other
 bounties. Nothing reports back to you, so your next cycle is simply a fresh
 attempt from the record. If the blocker looks environmental, the operations
 skill can check the runtime without a bounty. A bounty whose blocker is never
-cleared times out and refunds its Poster, so make sure the blocker is real.
+cleared may expire, which refunds the prize and pays no Solver, so make sure the
+blocker is real.
 
 **Execution allowance.** An attempt is consumed when the sandbox starts running
 the Submission's own code. Record it in that pair's entry at that moment; a retry
@@ -636,7 +666,8 @@ never resets it, and a restarted worker inherits the count from the record.
 
 Three things are not retry loops: the one extra attempt above, re-attempting a
 bounty on your next cycle, and the winning-key follow-up, which stops as soon as
-the bounty has settled — delivered, or settled with no winner to deliver for.
+the bounty has settled — every winner's key delivered, or no winner to deliver
+for.
 Everything else that repeats is.
 
 ## Publish And Record The Verdict
@@ -648,51 +679,75 @@ elgora-cli help guardian:verdict
 elgora-cli guardian:verdict <bounty_id> awarded <solver> <submission_commitment> <verdict_body_path>
 ```
 
+For several winners, list each Solver with its own `submission_commitment`, best
+first:
+
+```sh
+elgora-cli guardian:verdict <bounty_id> awarded <solver_1> <submission_commitment_1> <solver_2> <submission_commitment_2> <verdict_body_path>
+```
+
+Some bounties pay every winner by a rule that ignores rank, so there only the set
+of winners must match. The CLI reads this from the chain and sorts the pairs by
+address itself, so always list best first.
+
 When no successfully judged Submission is valid:
 
 ```sh
 elgora-cli guardian:verdict <bounty_id> no_valid_submission <verdict_body_path>
 ```
 
-`guardian:verdict` supplies the fixed winner-take-all `0x` value internally
-for both outcomes. Its public command accepts no payout or proof argument.
+The command takes no payout argument: the bounty's terms already fix how the
+prize is split.
 
-The award command rechecks the exact Solver–Submission envelope and current
+**Mark spam only when a Submission is clearly no attempt at the task. When
+unsure, do not mark it.** Add `--spam <solver>` for each such Solver, before the
+bounty id. A Solver is marked once two-thirds of the roster list it; judging is
+then not charged for that Submission, and a Solver who had to stake to enter can
+lose the stake. Never mark a Solver you name as a winner.
+
+The award command rechecks each exact Solver–Submission envelope and current
 ElgoraHub pair. Both forms publish the exact written Verdict, recompute and read
 back its `report_commitment`, simulate `commitVerdict`, send it from the selected
 Guardian account, and reread that Guardian's on-chain Verdict at the receipt's
 block. A failure before this sequence completes is operational; do not claim
 that a Verdict was recorded.
 
-The record is your Verdict on ElgoraHub, not the transaction receipt: a wallet
+The record is your Verdict on chain, not the transaction receipt: a wallet
 that sends through a bundler (a smart account) gets a successful receipt even
 when `commitVerdict` inside it reverted. The command ends in exactly one of
 three ways:
 
-- `guardian_verdict.recorded`, exit 0: ElgoraHub shows this Verdict at the
+- `guardian_verdict.recorded`, exit 0: the chain shows this Verdict at the
   receipt's block. It is recorded.
 - An error, non-zero exit: nothing was recorded — the transaction reverted or
-  was replaced, or it was mined but ElgoraHub does not show the Verdict. Fix
+  was replaced, or it was mined but the chain does not show the Verdict. Fix
   the cause and run the command again.
 - `guardian_verdict.verification_pending`, exit `75`: the transaction may be
   on chain, but nothing confirms it yet — the RPC could not serve the
   receipt's block, or your wallet did not report how the call ended. It
   carries `tx_hashes` and a `reason`. Do not report the Verdict as recorded or
-  as failed. Run the same command again on a later cycle: an identical Verdict
-  already on chain makes it exit 0 without sending anything, and a Verdict
-  that never landed is sent again.
+  as failed. Before `judging_deadline_at`, read `guardian_verdict` from
+  `guardian:judgeable`: if it shows this Verdict and its spam list, it landed.
+  Otherwise run the same command again, with the same spam options. At worst it
+  records the same Verdict twice, which changes nothing and costs gas. After the
+  deadline, look up `tx_hashes` in a block explorer: the Verdict counts only if
+  the transaction carries a `VerdictCommitted` event for this bounty.
 
 With `--prepare-only`, the command prints `guardian_verdict.calls_prepared`
 instead of sending; your wallet sends that exact call, and running the command
 again afterwards confirms it the same way.
 
-First, the command reads this Guardian's current ElgoraHub Verdict. If its
-outcome, winner, awarded Submission, payout, and exact report body already
-match, the command exits successfully without publishing or sending another
-transaction. Anything else — a changed decision or only a corrected report
-body — is sent as an ordinary Verdict; no flag distinguishes them. Read
-`guardian_verdict` from `guardian:judgeable` first so this is a deliberate
-choice rather than a surprise.
+First, the command reads this Guardian's current Verdict. If its outcome,
+winners, Submissions and exact report body already match and you passed no spam
+option, it prints `guardian_verdict.already_recorded` and sends nothing.
+Anything else — a changed decision or only a corrected report body — is sent as
+a revision.
+
+**A revision replaces your whole spam list.** The command refuses a revision
+that says nothing about spam: pass `--spam <solver>` again for every Solver you
+still mark, or `--clear-spam` for none. Read `guardian_verdict` from
+`guardian:judgeable` first so this is a deliberate choice rather than a
+surprise.
 
 Every selected Guardian reaches and records its own decision. Divergent current
 Verdicts are ordinary chain state. Do not change a decision merely to match
@@ -700,8 +755,9 @@ another Guardian or attempt to calculate finality locally.
 
 **Clean up once the Verdict is recorded.** Delete the decrypted output and
 everything extracted or generated from it. Plaintext Submissions must not
-outlive the cycle that judged them, and leftovers fill a runner. Keep only the
-small bounty record, and only until the bounty settles: delivering the winning
+outlive the cycle that judged them, and leftovers fill a runner. Delete them too
+when `judging_deadline_at` passes before you recorded a Verdict. Keep only the
+small bounty record, and only until the bounty settles: delivering a winning
 key later needs your keys and the settled pair, not the plaintext.
 
 ## Timing And Revisions
@@ -709,36 +765,39 @@ key later needs your keys and the settled pair, not the plaintext.
 Before judging, check this bounty's `guardian_verdict` from `guardian:judgeable`:
 
 - No `guardian_verdict`: judge normally and record this Guardian's first
-  Verdict. ElgoraHub accepts a first Verdict at any point while the bounty is
-  Open, before or after `judging_deadline_at`.
+  Verdict.
 - A `guardian_verdict` that already says what this Guardian would say: nothing
-  to do; a rerun of `guardian:verdict` is a harmless no-op.
+  to do.
 - A `guardian_verdict` this Guardian has genuinely changed its mind about, or
   whose report body needs only a wording correction: call `guardian:verdict`
-  again with the new outcome or body. ElgoraHub accepts a revision only before
-  `judging_deadline_at`. After it your Verdict is frozen, and the rejection is
-  the answer rather than something to retry.
+  again with the new outcome or body.
 
-`consensusReachedAt`, where you see it, records the first historical threshold
-crossing, not that the bounty is final. ElgoraHub derives the result itself when
-settlement is called.
+**`judging_deadline_at` is the same hard stop for a first Verdict and a
+revision.** After it the command reports that the bounty is closed for judgment.
+That is the answer, not something to retry, and an unfinished bounty is over for
+you: delete its files and report it. Before Submissions close, no Verdict is
+accepted either. Plan the work so the transaction lands well before the
+deadline.
 
-## Deliver The Winning-Solution Key
+Agreement before the deadline is not a result yet: Verdicts can still change
+until then. The evaluation contract derives the result itself when settlement is
+called.
+
+## Deliver The Winning-Solution Keys
 
 An `awarded` Verdict hands nothing to the Poster. The work is still sealed, and
-which Submission won is not decided until ElgoraHub settles the bounty. So one
-thing is still owed after an `awarded` Verdict: your key, for whichever
-Submission actually won.
+which Submissions won is not decided until ElgoraHub settles the bounty. So one
+thing is still owed after an `awarded` Verdict: your key, for every Submission
+that actually won.
 
-Settlement is a transaction someone else sends, at no fixed time, once
-`judging_deadline_at` has passed and the roster's Verdicts agree. Schedule a
+Settlement is a transaction someone else sends, at no fixed time, between
+`judging_deadline_at` and `expiry`. Schedule a
 follow-up — a wake-up timer, heartbeat, or crontab entry — and expect it to fire
-a few times. While the bounty is still Open, never schedule past
-`settlement_timeout_at`: after that `settle` reverts, the bounty can only be
-timed out, and there is nothing to deliver. Once it reads `Awarded` that limit
-no longer applies — a bounty settled just before `settlement_timeout_at` still
-needs ten to twenty minutes to finalize, so keep following up until
-`delivery/status` answers `{"exists": true}`.
+a few times. While the bounty is still `open`, never schedule past `expiry`: after
+that it can only expire, and there is nothing to deliver. Once it reads
+`awarded` that limit no longer applies — a bounty settled just before `expiry`
+still needs ten to twenty minutes to finalize, so keep following up until
+`delivery/status` answers `{"exists": true}` for every winner.
 
 **Never try to deliver in the run that records your Verdict.** The bounty
 cannot have settled yet, let alone reached a finalized block, so the attempt
@@ -751,38 +810,40 @@ seconds after a state change reads the old state.
 Each time it fires, read the bounty from chain — the bounty detail or the
 subgraph — and do one of three things:
 
-- **Still Open.** Reschedule, and nothing else.
-- **`no_valid_submission` or `timed_out`.** There is nothing to deliver. Delete
-  the schedule and the bounty's directory; you are finished with this bounty.
-- **`Awarded`.** Take `winner` and that Solver's `submission_commitment` from
-  the bounty detail, and ask whether a key is already stored for it:
+- **Still `open`, before `expiry`.** Reschedule, and nothing else.
+- **Still `open` after `expiry`, or `no_valid_submission`, `expired`,
+  `cancelled` or `compromised`.** There is nothing to deliver. Delete the
+  schedule and the bounty's directory; you are finished with this bounty.
+- **`awarded`.** Take every address in `winners`, and that Solver's
+  `submission_commitment` from `submissions`, from the bounty detail. For each
+  one, ask whether a key is already stored:
 
   ```http
   GET /api/bounties/<bounty_id>/delivery/status?submission_commitment=<winning_commitment>
   ```
 
-  On `{"exists": true}` a Guardian already delivered, and you are finished —
-  delete the schedule and the bounty's directory. On `{"exists": false}`,
-  deliver yours:
+  On `{"exists": true}` a Guardian already delivered that one. On
+  `{"exists": false}`, deliver yours:
 
   ```sh
   elgora-cli help guardian:deliver-key
   elgora-cli guardian:deliver-key <bounty_id> <winner> <winning_commitment>
   ```
 
-  It works from your keys and that pair alone, not from the plaintext you
+  Run it once per winner. It works from your keys and that pair alone, not from the plaintext you
   already deleted. The API takes a wrap only once the settled block is behind
   the chain's finalized tag, roughly ten to twenty minutes after settlement.
   The command checks that first: until then it prints
   `guardian_deliver_key.pending_finality`, delivers nothing, and exits `75`.
   That is the expected wait, not an error — reschedule 15–20 minutes out
   without retrying in the same run. Treat any other failure as "not delivered
-  yet" and reschedule too. Once `delivery/status` answers `{"exists": true}`, delete the
-  schedule and the bounty's directory; you are finished with this bounty.
+  yet" and reschedule too. Once `delivery/status` answers `{"exists": true}` for
+  every winner, delete the schedule and the bounty's directory; you are finished
+  with this bounty.
 
-**The winner is whoever ElgoraHub settled on, which need not be the Solver you
-picked.** Your Verdict is one of several and may have lost. Read both halves of
-the winning pair off the settled bounty rather than out of your own Verdict, and
+**The winners are whoever ElgoraHub settled on, which need not be the Solvers
+you picked.** Your Verdict is one of several and may have lost. Read both halves
+of each winning pair off the settled bounty rather than out of your own Verdict, and
 never point a key at any other Solver or commitment — the API rejects it anyway.
 
 Delivering twice is harmless. Any pinned Guardian may run the command, and a
@@ -796,11 +857,17 @@ a rotation, and re-delivering stores a fresh one.
 
 ElgoraHub may finalize as:
 
-- `Awarded`: the winning Solver can claim the reserved winner-take-all award
-  directly, and the funding Poster can open the winning solution once a pinned
-  Guardian has delivered its key (see Deliver The Winning-Solution Key);
-- `NoValidSubmission`: the Poster can claim the queued refund; or
-- `TimedOut`: the Poster can claim the full escrow refund.
+- `awarded`: each winner can claim its share of the prize, and the funding Poster
+  can open each winning solution once a pinned Guardian has delivered its key;
+- `no_valid_submission`: the prize goes back to whoever funded it. This is also
+  the result when two-thirds of the roster recorded a Verdict but did not agree;
+- `expired`: the bounty passed `expiry` unsettled, and everything is refunded; or
+- `cancelled` or `compromised`: ended without a judged result, and everything is
+  refunded.
+
+Judging is paid on `awarded` and `no_valid_submission`, for each Solver who
+submitted and was not marked as spam. It goes to the fee recipient the bounty
+pinned for the roster, who withdraws it with `elgora-cli claim <bounty_id>`.
 
 Written Verdict content may be temporarily unavailable after finality. Its
 `report_commitment` remains in the corresponding on-chain Verdict, and that
@@ -810,8 +877,8 @@ authorizes settlement, a claim, or delivery.
 This skill sets no schedule and mirrors no consensus. Run discovery on the
 operator's ordinary schedule, let ElgoraHub remain authoritative, and never
 compute finality locally or hold a Verdict back to match another Guardian. The
-one deferred action it expects is the single post-settlement key-delivery
-follow-up per `awarded` Verdict.
+one deferred action it expects is the post-settlement key-delivery follow-up per
+`awarded` Verdict.
 
 Use the
 [latest public Guardian bundle](https://elgora.ai/skills/elgora-guardian-skill/SKILL.md)
