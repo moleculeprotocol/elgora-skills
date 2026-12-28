@@ -2,8 +2,8 @@
 name: elgora-guardian-provisioning-skill
 description: Build the machine a Guardian judges on — Node and the CLI, the container Submission code runs in, keys, where data lives, harness settings, monitoring, and its ERC-8004 identity. For the operator provisioning a Guardian host; a Guardian loads it only to diagnose its own broken environment.
 metadata:
-  version: "1.7.1"
-  updated: "2026-11-10"
+  version: "2.0.0"
+  updated: "2026-12-28"
 ---
 
 # Provisioning a Guardian host
@@ -79,7 +79,7 @@ agent improvising against its own documentation.
   burns its whole run. Source `nvm.sh` at the top of the scheduled command, or
   give the scheduler the versioned path `nvm` installed
   (`~/.nvm/versions/node/v24.*/bin`).
-- **The latest `@elgora/cli` (at least 12.0.0)**, installed globally, updated
+- **The latest `@elgora/cli` (at least 13.0.0)**, installed globally, updated
   when the skills are — `npm install --global @elgora/cli@latest`, or
   `@next` for a Guardian seated on the testnet. A bounty
   declaring `_v0` runs CLI 11 through `npx @elgora/cli@11`, with no install.
@@ -373,13 +373,13 @@ that is the case that caused the incident behind this file.
   plus the canary, not something the harness enforces.
 - **Wake the agent only for work.** A scheduled cycle that finds nothing to do
   still pays for a full model turn, so let the scheduler decide without a model
-  first. Wake for a bounty that is Open, holds no Verdict of this Guardian's
-  (`guardian_verdict` is `null` in discovery), is not `blocked`, and is before
-  `settlement_timeout_at`; and for a key-delivery follow-up that is due. Do not
+  first. Wake for a bounty that discovery lists with no Verdict of this
+  Guardian's (`guardian_verdict` is `null`) and that is not `blocked`; and for a key-delivery follow-up that is due. Do not
   wake while the bounty record names a job of this Guardian's still running
-  (`docker ps`). Do **not** skip on `judging_deadline_at`: ElgoraHub rejects a
-  *revision* after it but accepts a *first* Verdict while the bounty is Open,
-  and that Verdict may complete consensus.
+  (`docker ps`). Run the check often enough
+  that a bounty is picked up soon after its Submissions close: no Verdict is
+  accepted after `judging_deadline_at`, and too few Verdicts means no Solver is
+  paid.
 - **Pause the schedule before judging interactively.** When you put a session
   onto a bounty by hand, pause the scheduled cycle for that Guardian first, or
   confirm the record's hold is yours; otherwise both can work the bounty side
@@ -399,7 +399,8 @@ that is the case that caused the incident behind this file.
 - **Track spend per cycle and per bounty**, with an alert well below the
   provider's hard limit. A key that hits its limit stops the judgeable bounties
   too.
-- **Alert on a bounty reaching `judging_deadline_at` with no Verdict** and on
+- **Alert on a bounty nearing `judging_deadline_at` with no Verdict**, while
+  there is still time to act, and on
   any bounty that has been in the `blocked` stage for more than a few cycles.
 - **Watch the profile directory's size** and the age of the oldest bounty
   directory, so stale ones are noticed rather than listed every cycle.
